@@ -141,39 +141,34 @@ export const adminRouter = router({
 
       const statusChanged = Boolean(input.status && input.status !== res.before.order.status);
 
-      // ── SMS Pasal Notification Trigger (केवल Lock for dispatch र Dispatched मा मात्र) ──
       if (statusChanged && input.status) {
         try {
           const customer = await q.getCustomer(accountId, res.after.order.customerId);
           if (customer && customer.phone) {
-            let message = '';
+            let message = "";
 
-            // १. अर्डर लोड / लक हुँदा
-            if (input.status === 'on_transit' || input.status === 'locked_dispatch') {
-              message = 'तपाईंको अर्डर लोड भएको छ - बडिमालिका शटरिङ';
-            } 
-            // २. अर्डर आइपुग्दा (Dispatched)
-            else if (input.status === 'dispatched' || input.status === 'on_rent') {
-              message = 'तपाईंको अर्डर आइपुग्यो - बडिमालिका शटरिङ';
+            if (input.status === "on_transit" || input.status === "locked_dispatch") {
+              message = "तपाईंको अर्डर लोड भएको छ - बडिमालिका शटरिङ";
+            } else if (input.status === "dispatched" || input.status === "on_rent") {
+              message = "तपाईंको अर्डर आइपुग्यो - बडिमालिका शटरिङ";
             }
 
             if (message) {
               sendSms({ to: customer.phone, body: message })
                 .then((result) => {
-                  if (result.status === 'sent') {
+                  if (result.status === "sent") {
                     console.log(`[SMS Pasal] Successfully sent notification to ${customer.phone}`);
                   } else {
                     console.error(`[SMS Pasal] Failed to send: ${result.error}`);
                   }
                 })
-                .catch((err) => console.error('[SMS Pasal Error]:', err));
+                .catch((err) => console.error("[SMS Pasal Error]:", err));
             }
           }
         } catch (smsErr) {
-          console.error('[SMS Pasal Error] Failed to trigger notification workflow:', smsErr);
+          console.error("[SMS Pasal Error] Failed to trigger notification workflow:", smsErr);
         }
       }
-      // ───────────────────────────────────────────────────────────────────────────────────
 
       await q.writeAuditLog({
         ownerId: accountId,
@@ -390,5 +385,54 @@ export const adminRouter = router({
       const row = await q.editUser(accountId, id, patch);
       if (!row) throw new TRPCError({ code: "NOT_FOUND", message: "User not found in this business." });
       return row;
+    }),
+
+  exportBackup: protectedProcedure.query(async ({ ctx }) => {
+    await requireOwner(ctx.user.id);
+    const accountId = await q.accountIdFor(ctx.user.id);
+    return q.exportAccountBackup(accountId);
+  }),
+
+  restoreBackup: protectedProcedure
+    .input(
+      z.object({
+        app: z.string().optional(),
+        format: z.literal(1),
+        createdAt: z.string().optional(),
+        accountName: z.string().optional(),
+        counts: z.record(z.string(), z.number()).optional(),
+        tables: z.object({
+          customers: z.array(z.any()),
+          vehicles: z.array(z.any()).default([]),
+          drivers: z.array(z.any()).default([]),
+          vehicleAssignments: z.array(z.any()).default([]),
+          equipment: z.array(z.any()).default([]),
+          orders: z.array(z.any()).default([]),
+          orderItems: z.array(z.any()).default([]),
+          invoices: z.array(z.any()).default([]),
+          receipts: z.array(z.any()).default([]),
+          stockMovements: z.array(z.any()).default([]),
+          tripLocations: z.array(z.any()).default([]),
+          smsNotifications: z.array(z.any()).default([]),
+          messageSettings: z.array(z.any()).default([]),
+          auditLog: z.array(z.any()).default([]),
+        }),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      await requireOwner(ctx.user.id);
+      const accountId = await q.accountIdFor(ctx.user.id);
+      const counts = await q.restoreAccountBackup(accountId, input as q.AccountBackupPayload);
+      await q.writeAuditLog({
+        ownerId: accountId,
+        actorUserId: ctx.user.id,
+        actorName: await actorNameFor(ctx.user.id, accountId),
+        action: "update",
+        entity: "order",
+        targetLabel: "JSON Backup Restore",
+        summary: `Restored backup (${counts.customers} customers, ${counts.orders} orders, ${counts.invoices} invoices)`,
+        detail: counts,
+      });
+      return counts;
     }),
 });

@@ -3163,7 +3163,7 @@ export async function deleteVehicle(accountId: string, vehicleId: string) {
   return { ok: true as const, mode: "deleted" as const, summary };
 }
 
-// ── receipts / invoices ────────────────────────────────────────────────     
+// ── receipts / invoices ─────────────────────────────────────────────────────
 
 export async function editReceipt(
   accountId: string,
@@ -3522,4 +3522,327 @@ export async function getCustomersForMessaging(accountId: string, ids: string[])
     })
     .from(customers)
     .where(and(eq(customers.ownerId, accountId), inArray(customers.id, ids)));
+}
+
+// ── JSON Backup & Restore (account-scoped, format 1) ─────────────────────────
+
+export interface AccountBackupPayload {
+  app?: string;
+  format: 1;
+  createdAt?: string;
+  accountName?: string;
+  counts?: Record<string, number>;
+  tables: {
+    customers: Array<typeof customers.$inferSelect>;
+    vehicles: Array<typeof vehicles.$inferSelect>;
+    drivers: Array<typeof drivers.$inferSelect>;
+    vehicleAssignments?: Array<typeof vehicleAssignments.$inferSelect>;
+    equipment: Array<typeof equipment.$inferSelect>;
+    orders: Array<typeof orders.$inferSelect>;
+    orderItems: Array<typeof orderItems.$inferSelect>;
+    invoices: Array<typeof invoices.$inferSelect>;
+    receipts: Array<typeof receipts.$inferSelect>;
+    stockMovements?: Array<typeof stockMovements.$inferSelect>;
+    tripLocations?: Array<typeof tripLocations.$inferSelect>;
+    smsNotifications?: Array<typeof smsNotifications.$inferSelect>;
+    messageSettings?: Array<typeof messageSettings.$inferSelect>;
+    auditLog?: Array<typeof auditLog.$inferSelect>;
+  };
+}
+
+export async function exportAccountBackup(accountId: string): Promise<AccountBackupPayload> {
+  const [
+    custRows,
+    vehRows,
+    drvRows,
+    assignRows,
+    equipRows,
+    ordRows,
+    itemRows,
+    invRows,
+    recRows,
+    moveRows,
+    locRows,
+    smsRows,
+    msgSetRows,
+    auditRows,
+  ] = await Promise.all([
+    db.select().from(customers).where(eq(customers.ownerId, accountId)),
+    db.select().from(vehicles).where(eq(vehicles.ownerId, accountId)),
+    db.select().from(drivers).where(eq(drivers.ownerId, accountId)),
+    db.select().from(vehicleAssignments).where(eq(vehicleAssignments.ownerId, accountId)),
+    db.select().from(equipment).where(eq(equipment.ownerId, accountId)),
+    db.select().from(orders).where(eq(orders.ownerId, accountId)),
+    db
+      .select({ item: orderItems })
+      .from(orderItems)
+      .innerJoin(orders, eq(orderItems.orderId, orders.id))
+      .where(eq(orders.ownerId, accountId))
+      .then((rows) => rows.map((r) => r.item)),
+    db.select().from(invoices).where(eq(invoices.ownerId, accountId)),
+    db.select().from(receipts).where(eq(receipts.ownerId, accountId)),
+    db.select().from(stockMovements).where(eq(stockMovements.ownerId, accountId)),
+    db.select().from(tripLocations).where(eq(tripLocations.ownerId, accountId)),
+    db.select().from(smsNotifications).where(eq(smsNotifications.ownerId, accountId)),
+    db.select().from(messageSettings).where(eq(messageSettings.ownerId, accountId)),
+    db.select().from(auditLog).where(eq(auditLog.ownerId, accountId)),
+  ]);
+
+  return {
+    app: "equipment-rental",
+    format: 1,
+    createdAt: new Date().toISOString(),
+    counts: {
+      customers: custRows.length,
+      vehicles: vehRows.length,
+      drivers: drvRows.length,
+      equipment: equipRows.length,
+      orders: ordRows.length,
+      orderItems: itemRows.length,
+      invoices: invRows.length,
+      receipts: recRows.length,
+      stockMovements: moveRows.length,
+      tripLocations: locRows.length,
+      vehicleAssignments: assignRows.length,
+      smsNotifications: smsRows.length,
+      messageSettings: msgSetRows.length,
+      auditLog: auditRows.length,
+    },
+    tables: {
+      customers: custRows,
+      vehicles: vehRows,
+      drivers: drvRows,
+      vehicleAssignments: assignRows,
+      equipment: equipRows,
+      orders: ordRows,
+      orderItems: itemRows,
+      invoices: invRows,
+      receipts: recRows,
+      stockMovements: moveRows,
+      tripLocations: locRows,
+      smsNotifications: smsRows,
+      messageSettings: msgSetRows,
+      auditLog: auditRows,
+    },
+  };
+}
+
+function toDateOrNull(v: unknown): Date | null {
+  if (!v) return null;
+  const d = v instanceof Date ? v : new Date(String(v));
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+function toDateOrNow(v: unknown): Date {
+  return toDateOrNull(v) ?? new Date();
+}
+
+function chunkArray<T>(arr: T[], size = 500): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < arr.length; i += size) {
+    out.push(arr.slice(i, i + size));
+  }
+  return out;
+}
+
+export async function restoreAccountBackup(accountId: string, payload: AccountBackupPayload) {
+  const t = payload.tables;
+  const custList = t.customers ?? [];
+  const vehList = t.vehicles ?? [];
+  const drvList = t.drivers ?? [];
+  const assignList = t.vehicleAssignments ?? [];
+  const equipList = t.equipment ?? [];
+  const ordList = t.orders ?? [];
+  const itemList = t.orderItems ?? [];
+  const invList = t.invoices ?? [];
+  const recList = t.receipts ?? [];
+  const moveList = t.stockMovements ?? [];
+  const locList = t.tripLocations ?? [];
+  const smsList = t.smsNotifications ?? [];
+  const msgSetList = t.messageSettings ?? [];
+
+  const validDriverIds = new Set(drvList.map((r) => r.id));
+
+  await atomic((tx) => {
+    const stmts: BatchItem<"pg">[] = [
+      tx.delete(tripLocations).where(eq(tripLocations.ownerId, accountId)),
+      tx.delete(smsNotifications).where(eq(smsNotifications.ownerId, accountId)),
+      tx.delete(stockMovements).where(eq(stockMovements.ownerId, accountId)),
+      tx.delete(receipts).where(eq(receipts.ownerId, accountId)),
+      tx.delete(invoices).where(eq(invoices.ownerId, accountId)),
+      tx
+        .delete(orderItems)
+        .where(sql`${orderItems.orderId} IN (SELECT id FROM orders WHERE owner_id = ${accountId}::uuid)`),
+      tx.delete(orders).where(eq(orders.ownerId, accountId)),
+      tx.delete(vehicleAssignments).where(eq(vehicleAssignments.ownerId, accountId)),
+      tx.delete(equipment).where(eq(equipment.ownerId, accountId)),
+      tx.delete(drivers).where(eq(drivers.ownerId, accountId)),
+      tx.delete(vehicles).where(eq(vehicles.ownerId, accountId)),
+      tx.delete(customers).where(eq(customers.ownerId, accountId)),
+      tx.delete(messageSettings).where(eq(messageSettings.ownerId, accountId)),
+    ];
+
+    for (const chunk of chunkArray(custList)) {
+      stmts.push(
+        tx.insert(customers).values(
+          chunk.map((r) => ({
+            ...r,
+            ownerId: accountId,
+            createdAt: toDateOrNow(r.createdAt),
+          })),
+        ),
+      );
+    }
+    for (const chunk of chunkArray(vehList)) {
+      stmts.push(
+        tx.insert(vehicles).values(
+          chunk.map((r) => ({
+            ...r,
+            ownerId: accountId,
+            archivedAt: toDateOrNull(r.archivedAt),
+            createdAt: toDateOrNow(r.createdAt),
+          })),
+        ),
+      );
+    }
+    for (const chunk of chunkArray(drvList)) {
+      stmts.push(
+        tx.insert(drivers).values(
+          chunk.map((r) => ({
+            ...r,
+            ownerId: accountId,
+            userId: null,
+            createdAt: toDateOrNow(r.createdAt),
+          })),
+        ),
+      );
+    }
+    for (const chunk of chunkArray(assignList)) {
+      stmts.push(
+        tx.insert(vehicleAssignments).values(
+          chunk.map((r) => ({
+            ...r,
+            ownerId: accountId,
+            createdAt: toDateOrNow(r.createdAt),
+          })),
+        ),
+      );
+    }
+    for (const chunk of chunkArray(equipList)) {
+      stmts.push(
+        tx.insert(equipment).values(
+          chunk.map((r) => ({
+            ...r,
+            ownerId: accountId,
+            createdAt: toDateOrNow(r.createdAt),
+          })),
+        ),
+      );
+    }
+    for (const chunk of chunkArray(ordList)) {
+      stmts.push(
+        tx.insert(orders).values(
+          chunk.map((r) => ({
+            ...r,
+            ownerId: accountId,
+            approvedAt: toDateOrNull(r.approvedAt),
+            dispatchedAt: toDateOrNull(r.dispatchedAt),
+            deliveryCapturedAt: toDateOrNull(r.deliveryCapturedAt),
+            returnedAt: toDateOrNull(r.returnedAt),
+            createdAt: toDateOrNow(r.createdAt),
+          })),
+        ),
+      );
+    }
+    for (const chunk of chunkArray(itemList)) {
+      stmts.push(
+        tx.insert(orderItems).values(
+          chunk.map((r) => ({
+            ...r,
+            createdAt: toDateOrNow(r.createdAt),
+          })),
+        ),
+      );
+    }
+    for (const chunk of chunkArray(invList)) {
+      stmts.push(
+        tx.insert(invoices).values(
+          chunk.map((r) => ({
+            ...r,
+            ownerId: accountId,
+            createdAt: toDateOrNow(r.createdAt),
+          })),
+        ),
+      );
+    }
+    for (const chunk of chunkArray(recList)) {
+      stmts.push(
+        tx.insert(receipts).values(
+          chunk.map((r) => ({
+            ...r,
+            ownerId: accountId,
+            createdAt: toDateOrNow(r.createdAt),
+          })),
+        ),
+      );
+    }
+    for (const chunk of chunkArray(moveList)) {
+      stmts.push(
+        tx.insert(stockMovements).values(
+          chunk.map((r) => ({
+            ...r,
+            ownerId: accountId,
+            createdAt: toDateOrNow(r.createdAt),
+          })),
+        ),
+      );
+    }
+    const validLocations = locList.filter((r) => validDriverIds.has(r.driverId));
+    for (const chunk of chunkArray(validLocations)) {
+      stmts.push(
+        tx.insert(tripLocations).values(
+          chunk.map((r) => ({
+            ...r,
+            ownerId: accountId,
+            recordedAt: toDateOrNow(r.recordedAt),
+            createdAt: toDateOrNow(r.createdAt),
+          })),
+        ),
+      );
+    }
+    for (const chunk of chunkArray(smsList)) {
+      stmts.push(
+        tx.insert(smsNotifications).values(
+          chunk.map((r) => ({
+            ...r,
+            ownerId: accountId,
+            createdAt: toDateOrNow(r.createdAt),
+          })),
+        ),
+      );
+    }
+    for (const chunk of chunkArray(msgSetList)) {
+      stmts.push(
+        tx.insert(messageSettings).values(
+          chunk.map((r) => ({
+            ...r,
+            ownerId: accountId,
+            updatedAt: toDateOrNow(r.updatedAt),
+          })),
+        ),
+      );
+    }
+
+    return stmts as unknown as [BatchItem<"pg">, ...BatchItem<"pg">[]];
+  });
+
+  return {
+    customers: custList.length,
+    vehicles: vehList.length,
+    drivers: drvList.length,
+    equipment: equipList.length,
+    orders: ordList.length,
+    invoices: invList.length,
+    receipts: recList.length,
+  };
 }
