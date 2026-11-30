@@ -20,6 +20,7 @@ import {
   Navigation,
   History,
   MessageSquare,
+  Plug,
 } from "lucide-react";
 import { useAuth } from "@/_core/useAuth";
 import { useAccount } from "@/lib/useAccount";
@@ -51,6 +52,7 @@ const NAV: NavItem[] = [
   { href: "/users", label: "Users", icon: <UserCog className="h-4 w-4" />, ownerOnly: true },
   { href: "/audit", label: "Audit Trail", icon: <History className="h-4 w-4" />, ownerOnly: true },
   { href: "/sms", label: "SMS Notifications", icon: <MessageSquare className="h-4 w-4" />, ownerOnly: true },
+  { href: "/integrations", label: "API & Integrations", icon: <Plug className="h-4 w-4" />, ownerOnly: true },
 ];
 
 export function AppLayout({ children }: { children: ReactNode }) {
