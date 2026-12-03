@@ -13,8 +13,8 @@
 // The AD equivalent of each end is shown underneath, because the stored data is
 // Gregorian and an operator reconciling a report needs to see both.
 
-import { useMemo } from "react";
-import { CalendarRange, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { CalendarRange, ChevronDown, X } from "lucide-react";
 import {
   BS_MAX_YEAR,
   BS_MIN_YEAR,
@@ -29,7 +29,13 @@ import { adIsoToBsIso, bsToAdIso, resolveBsRange, type BsRange } from "@shared/b
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
+const NEPALI_DIGITS = ["०", "१", "२", "३", "४", "५", "६", "७", "८", "९"];
+
 const pad = (n: number) => String(n).padStart(2, "0");
+
+function toNepaliDigits(value: string | number): string {
+  return String(value).replace(/\d/g, (digit) => NEPALI_DIGITS[Number(digit)] ?? digit);
+}
 
 function toIso(bs: BsDate): string {
   return `${bs.year}-${pad(bs.month)}-${pad(bs.day)}`;
@@ -39,6 +45,14 @@ function toIso(bs: BsDate): string {
 function clampBs(bs: BsDate): BsDate {
   const max = daysInBsMonth(bs.year, bs.month);
   return { ...bs, day: Math.min(bs.day, max) };
+}
+
+function formatNepaliMiti(iso: string | null): string | null {
+  if (!iso) return null;
+  const parsed = parseBsIso(iso);
+  if (!parsed) return toNepaliDigits(iso);
+  const monthNp = BS_MONTHS_NP[parsed.month - 1] ?? toNepaliDigits(parsed.month);
+  return `${monthNp} ${toNepaliDigits(parsed.day)}, ${toNepaliDigits(parsed.year)}`;
 }
 
 function BsDateInput({
@@ -152,8 +166,30 @@ export function BsDateRangeFilter({
    */
   emptyMeansAllTime?: boolean;
 }) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
   const today = kathmanduToday();
   const resolved = useMemo(() => resolveBsRange(value, today), [value, today]);
+
+  useEffect(() => {
+    if (!open) return;
+    function handleOutsideClick(event: MouseEvent) {
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    }
+    function handleEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [open]);
 
   function preset(kind: "today" | "month" | "lastMonth" | "year") {
     const t = today.bs;
@@ -176,61 +212,107 @@ export function BsDateRangeFilter({
   }
 
   const active = !!(value.startDateBS || value.endDateBS);
+  const fromMiti = formatNepaliMiti(value.startDateBS) ?? formatNepaliMiti(adIsoToBsIso(resolved.fromAd));
+  const toMiti = formatNepaliMiti(value.endDateBS) ?? formatNepaliMiti(adIsoToBsIso(resolved.toAd));
+
+  const compactLabel =
+    emptyMeansAllTime && !active
+      ? "All dates"
+      : `${fromMiti ?? "Any"} → ${toMiti ?? "Any"}`;
 
   return (
-    <div className={cn("space-y-2", className)} data-testid="bs-range-filter">
-      <div className="flex flex-wrap items-end gap-3">
-        <BsDateInput
-          label="From date"
-          nepaliLabel="शुरु मिति"
-          value={value.startDateBS}
-          onChange={(iso) => onChange({ ...value, startDateBS: iso })}
-          testId="bs-range-from"
-        />
-        <BsDateInput
-          label="To date"
-          nepaliLabel="अन्तिम मिति"
-          value={value.endDateBS}
-          onChange={(iso) => onChange({ ...value, endDateBS: iso })}
-          testId="bs-range-to"
-        />
-        {showPresets && (
-          <div className="flex flex-wrap items-center gap-1.5 pb-[1px]">
-            <Button variant="outline" size="sm" onClick={() => preset("today")}>
-              Today
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => preset("month")}>
-              This month
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => preset("lastMonth")}>
-              Last month
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => preset("year")}>
-              This year
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={!active}
-              onClick={() => onChange({ startDateBS: null, endDateBS: null })}
-            >
-              <X className="h-4 w-4" /> Clear
-            </Button>
-          </div>
+    <div ref={rootRef} className={cn("relative inline-block", className)} data-testid="bs-range-filter">
+      <div className="inline-flex items-center gap-1">
+        <button
+          type="button"
+          onClick={() => setOpen((prev) => !prev)}
+          aria-expanded={open}
+          data-testid="bs-range-toggle"
+          className={cn(
+            "inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors",
+            active
+              ? "border-primary/40 bg-primary/5 text-foreground"
+              : "border-input bg-background text-foreground hover:bg-muted/60",
+          )}
+        >
+          <CalendarRange className="h-3.5 w-3.5 text-muted-foreground" />
+          <span>{compactLabel}</span>
+          <ChevronDown
+            className={cn("h-3.5 w-3.5 text-muted-foreground transition-transform", open && "rotate-180")}
+          />
+        </button>
+
+        {active && (
+          <button
+            type="button"
+            aria-label="Clear date range"
+            onClick={() => onChange({ startDateBS: null, endDateBS: null })}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-input bg-background text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
         )}
       </div>
-      <p className="flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="bs-range-summary">
-        <CalendarRange className="h-3.5 w-3.5" />
-        {emptyMeansAllTime && !active ? (
-          <>No date filter — showing the full history.</>
-        ) : (
-          <>
-            Showing <span className="font-medium text-foreground">{resolved.fromAd}</span> to{" "}
-            <span className="font-medium text-foreground">{resolved.toAd}</span> AD
-            {resolved.isDefault && !emptyMeansAllTime && " — this BS month by default"}
-          </>
-        )}
-      </p>
+
+      {open && (
+        <div
+          data-testid="bs-range-popover"
+          className="absolute left-0 z-50 mt-1.5 w-[min(680px,92vw)] space-y-2 rounded-xl border border-border bg-popover p-4 text-popover-foreground shadow-lg"
+        >
+          <div className="flex flex-wrap items-end gap-3">
+            <BsDateInput
+              label="From date"
+              nepaliLabel="शुरु मिति"
+              value={value.startDateBS}
+              onChange={(iso) => onChange({ ...value, startDateBS: iso })}
+              testId="bs-range-from"
+            />
+            <BsDateInput
+              label="To date"
+              nepaliLabel="अन्तिम मिति"
+              value={value.endDateBS}
+              onChange={(iso) => onChange({ ...value, endDateBS: iso })}
+              testId="bs-range-to"
+            />
+            {showPresets && (
+              <div className="flex flex-wrap items-center gap-1.5 pb-[1px]">
+                <Button variant="outline" size="sm" onClick={() => preset("today")}>
+                  Today
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => preset("month")}>
+                  This month
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => preset("lastMonth")}>
+                  Last month
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => preset("year")}>
+                  This year
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={!active}
+                  onClick={() => onChange({ startDateBS: null, endDateBS: null })}
+                >
+                  <X className="h-4 w-4" /> Clear
+                </Button>
+              </div>
+            )}
+          </div>
+          <p className="flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="bs-range-summary">
+            <CalendarRange className="h-3.5 w-3.5" />
+            {emptyMeansAllTime && !active ? (
+              <>No date filter — showing the full history.</>
+            ) : (
+              <>
+                Showing <span className="font-medium text-foreground">{resolved.fromAd}</span> to{" "}
+                <span className="font-medium text-foreground">{resolved.toAd}</span> AD
+                {resolved.isDefault && !emptyMeansAllTime && " — this BS month by default"}
+              </>
+            )}
+          </p>
+        </div>
+      )}
     </div>
   );
 }
