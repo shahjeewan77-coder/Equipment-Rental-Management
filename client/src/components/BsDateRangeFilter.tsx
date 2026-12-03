@@ -79,7 +79,7 @@ function BsDateInput({
 
   return (
     <div className="space-y-1" data-testid={testId}>
-      <label className="flex items-baseline gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+      <label className="flex items-baseline gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
         {label}
         <span className="font-normal normal-case text-muted-foreground/70">{nepaliLabel}</span>
       </label>
@@ -88,7 +88,7 @@ function BsDateInput({
           aria-label={`${label} year`}
           value={bs?.year ?? ""}
           onChange={(e) => set("year", Number(e.target.value))}
-          className="h-9 rounded-md border border-input bg-background px-1.5 text-sm tabular-nums"
+          className="h-8 rounded-md border border-input bg-background px-1.5 text-xs tabular-nums"
         >
           <option value="" disabled>
             YYYY
@@ -103,7 +103,7 @@ function BsDateInput({
           aria-label={`${label} month`}
           value={bs?.month ?? ""}
           onChange={(e) => set("month", Number(e.target.value))}
-          className="h-9 rounded-md border border-input bg-background px-1.5 text-sm"
+          className="h-8 rounded-md border border-input bg-background px-1.5 text-xs"
         >
           <option value="" disabled>
             Month
@@ -118,7 +118,7 @@ function BsDateInput({
           aria-label={`${label} day`}
           value={bs?.day ?? ""}
           onChange={(e) => set("day", Number(e.target.value))}
-          className="h-9 rounded-md border border-input bg-background px-1.5 text-sm tabular-nums"
+          className="h-8 rounded-md border border-input bg-background px-1.5 text-xs tabular-nums"
         >
           <option value="" disabled>
             DD
@@ -136,11 +136,11 @@ function BsDateInput({
             onClick={() => onChange(null)}
             className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
           >
-            <X className="h-3.5 w-3.5" />
+            <X className="h-3 w-3" />
           </button>
         )}
       </div>
-      <p className="text-[11px] text-muted-foreground tabular-nums">
+      <p className="text-[10px] text-muted-foreground tabular-nums">
         {value ? `${bsToAdIso(value)} AD` : "not set"}
       </p>
     </div>
@@ -229,16 +229,16 @@ export function BsDateRangeFilter({
           aria-expanded={open}
           data-testid="bs-range-toggle"
           className={cn(
-            "inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors",
+            "inline-flex h-7 items-center gap-1.5 rounded-md border px-2 text-xs font-medium transition-colors",
             active
               ? "border-primary/40 bg-primary/5 text-foreground"
               : "border-input bg-background text-foreground hover:bg-muted/60",
           )}
         >
-          <CalendarRange className="h-3.5 w-3.5 text-muted-foreground" />
+          <CalendarRange className="h-3 w-3 text-muted-foreground" />
           <span>{compactLabel}</span>
           <ChevronDown
-            className={cn("h-3.5 w-3.5 text-muted-foreground transition-transform", open && "rotate-180")}
+            className={cn("h-3 w-3 text-muted-foreground transition-transform", open && "rotate-180")}
           />
         </button>
 
@@ -247,9 +247,9 @@ export function BsDateRangeFilter({
             type="button"
             aria-label="Clear date range"
             onClick={() => onChange({ startDateBS: null, endDateBS: null })}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-input bg-background text-muted-foreground hover:bg-muted hover:text-foreground"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-input bg-background text-muted-foreground hover:bg-muted hover:text-foreground"
           >
-            <X className="h-3.5 w-3.5" />
+            <X className="h-3 w-3" />
           </button>
         )}
       </div>
@@ -257,7 +257,7 @@ export function BsDateRangeFilter({
       {open && (
         <div
           data-testid="bs-range-popover"
-          className="absolute left-0 z-50 mt-1.5 w-[min(680px,92vw)] space-y-2 rounded-xl border border-border bg-popover p-4 text-popover-foreground shadow-lg"
+          className="absolute left-0 z-50 mt-1.5 w-[min(640px,92vw)] space-y-2.5 rounded-xl border border-border bg-popover p-3.5 text-popover-foreground shadow-lg"
         >
           <div className="flex flex-wrap items-end gap-3">
             <BsDateInput
@@ -275,32 +275,33 @@ export function BsDateRangeFilter({
               testId="bs-range-to"
             />
             {showPresets && (
-              <div className="flex flex-wrap items-center gap-1.5 pb-[1px]">
-                <Button variant="outline" size="sm" onClick={() => preset("today")}>
+              <div className="flex flex-wrap items-center gap-1 pb-[1px]">
+                <Button variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={() => preset("today")}>
                   Today
                 </Button>
-                <Button variant="outline" size="sm" onClick={() => preset("month")}>
+                <Button variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={() => preset("month")}>
                   This month
                 </Button>
-                <Button variant="outline" size="sm" onClick={() => preset("lastMonth")}>
+                <Button variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={() => preset("lastMonth")}>
                   Last month
                 </Button>
-                <Button variant="outline" size="sm" onClick={() => preset("year")}>
+                <Button variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={() => preset("year")}>
                   This year
                 </Button>
                 <Button
                   variant="ghost"
                   size="sm"
+                  className="h-7 px-2 text-xs"
                   disabled={!active}
                   onClick={() => onChange({ startDateBS: null, endDateBS: null })}
                 >
-                  <X className="h-4 w-4" /> Clear
+                  <X className="h-3.5 w-3.5" /> Clear
                 </Button>
               </div>
             )}
           </div>
-          <p className="flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="bs-range-summary">
-            <CalendarRange className="h-3.5 w-3.5" />
+          <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground" data-testid="bs-range-summary">
+            <CalendarRange className="h-3 w-3" />
             {emptyMeansAllTime && !active ? (
               <>No date filter — showing the full history.</>
             ) : (
