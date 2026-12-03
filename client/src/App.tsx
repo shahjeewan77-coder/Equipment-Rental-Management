@@ -25,7 +25,6 @@ import Sync from "./pages/Sync";
 import Tracking from "./pages/Tracking";
 import AuditLog from "./pages/AuditLog";
 import SmsSettings from "./pages/SmsSettings";
-import ApiIntegrations from "./pages/ApiIntegrations";
 
 type Level = "auth" | "owner" | "driver";
 
@@ -143,11 +142,6 @@ export default function App() {
         <Route path="/sms">
           <Protected level="owner">
             <SmsSettings />
-          </Protected>
-        </Route>
-        <Route path="/integrations">
-          <Protected level="owner">
-            <ApiIntegrations />
           </Protected>
         </Route>
         <Route path="/sync">
